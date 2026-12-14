@@ -48,20 +48,6 @@ properties:
         type: string
       description:
         type: string
-      logo: # Deprecated: logos are now loaded from logo.{svg,png,...} in each integration-set directory
-        type: object
-        additionalProperties: false
-        required:
-          - content
-          - contentType
-        properties:
-          content:
-            type: string
-          contentType:
-            type: string
-            enum:
-            - image/svg+xml
-            - image/png
       integrationProcess:
         type: string
         enum:
