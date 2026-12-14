@@ -42,27 +42,12 @@ properties:
     required:
       - reference
       - description
-      - logo
     additionalProperties: false
     properties:
       reference: # use reference instead of name as reference is required to use in generating test shipments
         type: string
       description:
         type: string
-      logo:
-        type: object
-        additionalProperties: false
-        required:
-          - content
-          - contentType
-        properties:
-          content:
-            type: string
-          contentType:
-            type: string
-            enum:
-            - image/svg+xml
-            - image/png
       integrationProcess:
         type: string
         enum:
