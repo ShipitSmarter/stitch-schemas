@@ -1,46 +1,113 @@
-name: Build, Test, and Publish
+name: Build and Test
 
 on:
-  pull_request:
+  workflow_dispatch:
   push:
     branches:
       - master
+  pull_request:
+    branches:
+      - master
+
+concurrency:
+  group: ${{ github.head_ref || github.ref }}-ci
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  contents: read
+  id-token: write
+  contents: write
+  checks: write
+  issues: read
+  pull-requests: write
+  actions: write
 
 jobs:
+  determine-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.determine-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Mirrors ShipitSmarter/actions/determine-version@main, with master
+      # treated as the release branch (determine-version.sh hardcodes main).
+      - name: Determine version
+        id: determine-version
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          PREFIX="v"
+          FLOOR="0.1.0"
+
+          LATEST=$(git tag --list "${PREFIX}*" \
+            | sed "s|^${PREFIX}||" \
+            | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+            | sort -V \
+            | tail -1)
+
+          if [[ -z "$LATEST" ]]; then
+            VERSION="$FLOOR"
+          else
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST"
+            VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          fi
+
+          if [[ "${GITHUB_REF_NAME}" == "master" ]]; then
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+            while git tag --list "${PREFIX}${VERSION}" | grep -q .; do
+              PATCH=$((PATCH + 1))
+              VERSION="${MAJOR}.${MINOR}.${PATCH}"
+            done
+          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            DATETIME=$(date -u +"%Y%m%d%H%M%S")
+            SHORTSHA="${HEAD_SHA:0:7}"
+            VERSION="${VERSION}-${PR_NUMBER}.${DATETIME}-sha-${SHORTSHA}"
+          else
+            DATETIME=$(date -u +"%Y%m%d%H%M%S")
+            SAFE_BRANCH=$(echo "${GITHUB_REF_NAME}" | tr /_ -)
+            SHORTSHA="${GITHUB_SHA:0:7}"
+            VERSION="${VERSION}-${DATETIME}.${SAFE_BRANCH}.sha-${SHORTSHA}"
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Determined version: ${VERSION}"
+
   test:
     name: Smoke test image
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build and test image
         run: bash tests/stitch-schemas.sh
 
   publish:
-    name: Test and publish image
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    name: Publish
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      IMAGE_TAG: 528239395291.dkr.ecr.eu-central-1.amazonaws.com/system/images/stitch-schemas:0.1.${{ github.run_number }}
+    needs: [determine-version, test]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: ShipitSmarter/actions/init-docker-build@main
+        with:
+          version: ${{ needs.determine-version.outputs.version }}
+          install-helm: false
 
-      - name: Build and test image
-        run: bash tests/stitch-schemas.sh
+      - uses: ShipitSmarter/actions/oci-login@main
 
-      - name: Login to ECR
-        uses: ShipitSmarter/actions/oci-login@main
+      - name: Build and push image
+        uses: ShipitSmarter/actions/build-push-tag@main
+        with:
+          version: ${{ needs.determine-version.outputs.version }}
+          helm-enable: false
+          should-create-tag: false
 
-      - name: Push image to ECR
-        run: docker push 528239395291.dkr.ecr.eu-central-1.amazonaws.com/system/images/stitch-schemas:0.1.${{ github.run_number }}
+      # build-push-tag@main only tags when github.ref_name == 'main'.
+      - name: Create tag
+        if: github.ref_name == 'master'
+        uses: ShipitSmarter/actions/tag-version@main
+        with:
+          version: ${{ needs.determine-version.outputs.version }}
