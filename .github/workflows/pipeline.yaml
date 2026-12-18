@@ -1,0 +1,46 @@
+name: Build, Test, and Publish
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Smoke test image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and test image
+        run: bash tests/stitch-schemas.sh
+
+  publish:
+    name: Test and publish image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE_TAG: 528239395291.dkr.ecr.eu-central-1.amazonaws.com/system/images/stitch-schemas:0.1.${{ github.run_number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and test image
+        run: bash tests/stitch-schemas.sh
+
+      - name: Login to ECR
+        uses: ShipitSmarter/actions/oci-login@main
+
+      - name: Push image to ECR
+        run: docker push 528239395291.dkr.ecr.eu-central-1.amazonaws.com/system/images/stitch-schemas:0.1.${{ github.run_number }}

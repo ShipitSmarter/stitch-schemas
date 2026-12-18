@@ -1,0 +1,12 @@
+.git
+.github
+.github/**
+.gitignore
+.dockerignore
+Dockerfile
+README.md
+AGENTS.md
+**/AGENTS.md
+**/*.md
+tests
+tests/**
