@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Validate allowlisted schema files
         run: |
@@ -61,7 +61,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Stage allowlisted schema files
         run: |
@@ -75,7 +75,7 @@ jobs:
           done < <(find . -type f ! -path '*/.*' \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.xsd' \) | LC_ALL=C sort)
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_S3_PUBLISH_ROLE_ARN || 'arn:aws:iam::528239395291:role/stitch-schemas-s3-publish-role' }}
           role-session-name: github-stitch-schemas-publish
