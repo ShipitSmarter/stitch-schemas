@@ -1,7 +1,6 @@
-name: Build and Test
+name: Validate and Publish Stitch Schemas
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - master
@@ -17,171 +16,88 @@ permissions:
   contents: read
 
 jobs:
-  determine-version:
+  validate:
+    name: Validate schemas
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    outputs:
-      version: ${{ steps.determine-version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - uses: actions/checkout@v7
 
-      # Mirrors ShipitSmarter/actions/determine-version@main (inlined because
-      # stitch-schemas is public and ShipitSmarter/actions is private), with
-      # master treated as the release branch.
-      - name: Determine version
-        id: determine-version
-        shell: bash
-        env:
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+      - name: Validate allowlisted schema files
         run: |
           set -euo pipefail
-          PREFIX="v"
-          FLOOR="0.1.0"
+          test -f integration.schema.json
+          test -f integration.metadata.schema.json
 
-          LATEST=$(git tag --list "${PREFIX}*" \
-            | sed "s|^${PREFIX}||" \
-            | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
-            | sort -V \
-            | tail -1)
+          count=0
+          while IFS= read -r rel; do
+            f="${rel#./}"
+            case "$f" in
+              *.json)
+                jq empty "$f"
+                ;;
+              *.yaml|*.yml)
+                yq '.' "$f" > /dev/null
+                ;;
+              *.xsd)
+                python3 -c "import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])" "$f"
+                ;;
+            esac
+            count=$((count + 1))
+          done < <(find . -type f ! -path '*/.*' \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.xsd' \) | LC_ALL=C sort)
 
-          if [[ -z "$LATEST" ]]; then
-            VERSION="$FLOOR"
-          else
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST"
-            VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
-          fi
-
-          if [[ "${GITHUB_REF_NAME}" == "master" ]]; then
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-            while git tag --list "${PREFIX}${VERSION}" | grep -q .; do
-              PATCH=$((PATCH + 1))
-              VERSION="${MAJOR}.${MINOR}.${PATCH}"
-            done
-          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
-            DATETIME=$(date -u +"%Y%m%d%H%M%S")
-            SHORTSHA="${HEAD_SHA:0:7}"
-            VERSION="${VERSION}-${PR_NUMBER}.${DATETIME}-sha-${SHORTSHA}"
-          else
-            DATETIME=$(date -u +"%Y%m%d%H%M%S")
-            SAFE_BRANCH=$(echo "${GITHUB_REF_NAME}" | tr /_ -)
-            SHORTSHA="${GITHUB_SHA:0:7}"
-            VERSION="${VERSION}-${DATETIME}.${SAFE_BRANCH}.sha-${SHORTSHA}"
-          fi
-
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Determined version: ${VERSION}"
-
-  test:
-    name: Smoke test image
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Build and test image
-        run: bash tests/stitch-schemas.sh
+          echo "Validated ${count} schema files"
 
   publish:
-    name: Publish
+    name: Publish to S3
     runs-on: ubuntu-latest
-    needs: [determine-version, test]
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    needs: [validate]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
-      contents: write
+      contents: read
       id-token: write
-      pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: Stage allowlisted schema files
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/stitch-schemas-dist
+          while IFS= read -r rel; do
+            f="${rel#./}"
+            d="/tmp/stitch-schemas-dist/$(dirname "$f")"
+            mkdir -p "$d"
+            cp -p "$f" "/tmp/stitch-schemas-dist/$f"
+          done < <(find . -type f ! -path '*/.*' \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.xsd' \) | LC_ALL=C sort)
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::528239395291:role/ecr_role
-          role-session-name: github-session-role
+          role-to-assume: ${{ vars.AWS_S3_PUBLISH_ROLE_ARN || 'arn:aws:iam::528239395291:role/stitch-schemas-s3-publish-role' }}
+          role-session-name: github-stitch-schemas-publish
           aws-region: eu-central-1
 
-      - name: Login to Amazon ECR
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Extract metadata (tags, labels) for Docker
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: |
-            528239395291.dkr.ecr.eu-central-1.amazonaws.com/viya/images/${{ github.event.repository.name }}
-          tags: |
-            type=semver,pattern={{version}},value=v${{ needs.determine-version.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.determine-version.outputs.version }}
-            type=semver,pattern={{major}},enable=${{ !startsWith(needs.determine-version.outputs.version, '0.') }},value=v${{ needs.determine-version.outputs.version }}
-            type=raw,value=head-sha-${{ github.event.pull_request.head.sha }},enable=${{ github.event_name == 'pull_request' }}
-            type=sha
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Comment version on PR
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
+      - name: Sync schemas to s3://viya-static/stitch-schemas/
         env:
-          VERSION: ${{ needs.determine-version.outputs.version }}
-        with:
-          script: |
-            const body = `Published version: ${process.env.VERSION}`;
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
-            const existing = comments.find(c => c.body?.startsWith('Published version:'));
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
-
-      - name: Create tag
-        if: github.ref_name == 'master'
-        uses: actions/github-script@v7
-        env:
-          VERSION: ${{ needs.determine-version.outputs.version }}
-        with:
-          script: |
-            await github.rest.git.createRef({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              ref: `refs/tags/v${process.env.VERSION}`,
-              sha: context.sha,
-            });
+          BUCKET: ${{ vars.VIYA_STATIC_BUCKET || 'viya-static' }}
+          PREFIX: stitch-schemas
+        run: |
+          set -euo pipefail
+          # Sync per extension to set explicit UTF-8 Content-Type headers, then prune deleted keys
+          aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
+            --exclude "*" --include "*.json" \
+            --content-type "application/json; charset=utf-8" \
+            --no-progress
+          aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
+            --exclude "*" --include "*.yaml" --include "*.yml" \
+            --content-type "application/yaml; charset=utf-8" \
+            --no-progress
+          aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
+            --exclude "*" --include "*.xsd" \
+            --content-type "application/xml; charset=utf-8" \
+            --no-progress
+          aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
+            --delete \
+            --size-only \
+            --no-progress
