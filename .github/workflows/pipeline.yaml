@@ -39,7 +39,7 @@ jobs:
                 jq empty "$f"
                 ;;
               *.yaml|*.yml)
-                yq empty "$f"
+                yq '.' "$f" > /dev/null
                 ;;
               *.xsd)
                 python3 -c "import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])" "$f"
