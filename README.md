@@ -7,7 +7,7 @@ Static schema repository for Stitch integration definitions (JSON Schema, YAML s
 Schemas are validated and published by GitHub Actions (`.github/workflows/pipeline.yaml`):
 
 - **Validate (`validate`)**: Runs on pull requests and pushes to `master`. Verifies all allowlisted schema files (`*.json`, `*.yaml`, `*.yml`, `*.xsd`) parse cleanly as JSON, YAML, or XML.
-- **Publish (`publish`)**: On pushes to `master` (or manual `workflow_dispatch`), stages only allowlisted schema files and syncs them to `s3://viya-static/stitch-schemas/` in `eu-central-1` with explicit UTF-8 `Content-Type` headers, `Cache-Control: public, max-age=300`, and `--delete` to prune removed schemas.
+- **Publish (`publish`)**: On pushes to `master` (or manual `workflow_dispatch`), stages only allowlisted schema files and syncs them to `s3://viya-static/stitch-schemas/` in `eu-central-1` with explicit UTF-8 `Content-Type` headers and `--delete` to prune removed schemas. Caching (`Cache-Control`) is managed centrally by the `viya-static` `nginx-s3-gateway` reverse proxy.
 
 ## Public URLs
 

@@ -85,24 +85,20 @@ jobs:
         env:
           BUCKET: ${{ vars.VIYA_STATIC_BUCKET || 'viya-static' }}
           PREFIX: stitch-schemas
-          CACHE_CONTROL: "public, max-age=300"
         run: |
           set -euo pipefail
           # Sync per extension to set explicit UTF-8 Content-Type headers, then prune deleted keys
           aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
             --exclude "*" --include "*.json" \
             --content-type "application/json; charset=utf-8" \
-            --cache-control "${CACHE_CONTROL}" \
             --no-progress
           aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
             --exclude "*" --include "*.yaml" --include "*.yml" \
             --content-type "application/yaml; charset=utf-8" \
-            --cache-control "${CACHE_CONTROL}" \
             --no-progress
           aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
             --exclude "*" --include "*.xsd" \
             --content-type "application/xml; charset=utf-8" \
-            --cache-control "${CACHE_CONTROL}" \
             --no-progress
           aws s3 sync /tmp/stitch-schemas-dist "s3://${BUCKET}/${PREFIX}/" \
             --delete \
