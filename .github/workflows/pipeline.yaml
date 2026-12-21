@@ -1,4 +1,4 @@
-name: Validate and Publish Schemas
+name: Validate and Publish Stitch Schemas
 
 on:
   workflow_dispatch:
