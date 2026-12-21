@@ -9,7 +9,7 @@ COPY . /tmp/src
 RUN set -eu; \
     mkdir -p /tmp/schemas; \
     cd /tmp/src; \
-    find . -type f ! -path '*/.*' \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.xsd' \) \
+    find . -type f ! -path '*/.*' ! -path './charts/*' \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.xsd' \) \
         | LC_ALL=C sort > /tmp/schema-files.list; \
     while IFS= read -r rel; do \
         f="${rel#./}"; \

@@ -142,6 +142,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Package and push Helm chart
+        env:
+          VERSION: ${{ needs.determine-version.outputs.version }}
+          REGISTRY: 528239395291.dkr.ecr.eu-central-1.amazonaws.com
+          CHART_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          yq -i '.image.tag = strenv(VERSION)' "charts/${CHART_NAME}/values.yaml"
+          yq -i '.version = strenv(VERSION)' "charts/${CHART_NAME}/Chart.yaml"
+          yq -i '.appVersion = strenv(VERSION)' "charts/${CHART_NAME}/Chart.yaml"
+          aws ecr get-login-password --region eu-central-1 \
+            | helm registry login --username AWS --password-stdin "${REGISTRY}"
+          helm package "charts/${CHART_NAME}" --version "${VERSION}" --app-version "${VERSION}"
+          helm push "${CHART_NAME}-${VERSION}.tgz" "oci://${REGISTRY}/viya/charts"
+
       - name: Comment version on PR
         if: github.event_name == 'pull_request'
         uses: actions/github-script@v7

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: stitch-schemas
+description: Shared static HTTP server hosting Stitch schemas
+type: application
+version: "0.0.1+replaced.by.yq.in.pipeline"
+appVersion: "1.0.0"

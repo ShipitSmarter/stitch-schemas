@@ -10,3 +10,5 @@ AGENTS.md
 **/*.md
 tests
 tests/**
+charts
+charts/**

@@ -317,6 +317,8 @@ for blocked_path in \
     "/Dockerfile" \
     "/Caddyfile" \
     "/tests/stitch-schemas.sh" \
+    "/charts/stitch-schemas/Chart.yaml" \
+    "/charts/stitch-schemas/values.yaml" \
     "/.github/workflows/pipeline.yaml" \
     "/nonexistent.json" \
     "/integration.schema.json.br" \

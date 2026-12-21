@@ -1,0 +1,14 @@
+{{- if .Values.externalHostname }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: tls-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  secretName: tls-ingress
+  issuerRef:
+    name: zerossl-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - {{ .Values.externalHostname }}
+{{- end }}
